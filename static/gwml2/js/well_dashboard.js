@@ -2,11 +2,20 @@
   let allOrganisations = [];
   let allCountries = [];
   let selectedCountries = [];
+  let filterOptionOrganisations = [];
+  let selectedOrganisations = [];
+  // Which side panel filter is applied: 'countries' or 'organisations'.
+  let filterMode = 'countries';
   let lengthOfTimeSeriesChart = null;
   let numberOfStationsChart = null;
   let selectedDashboardNumberStations = 'all';
   let numberOfStationsOrder = 'name';
   let lengthOfTimeSeriesOrder = 'name';
+  // Charts group by 'country' or 'organisation'.
+  let numberOfStationsGroupBy = 'country';
+  let lengthOfTimeSeriesGroupBy = 'country';
+  // Country id -> name, for every country returned by the API.
+  let countryNames = {};
   let qualityControlStatisticUrl = null;
   let qualityStatsDebounceTimer = null;
   let qualityStatsXhr = null;
@@ -137,9 +146,16 @@
     };
   }
 
+  function isOrganisationSelected(organisation) {
+    return selectedOrganisations.indexOf(String(organisation.id)) !== -1;
+  }
+
   function filterOrganisations(organisations, showGGMN, showObservationsRepository) {
     return $.grep(organisations, function (organisation) {
-      if (!isCountryOrganisationVisible(organisation)) {
+      let visible = filterMode === 'organisations'
+        ? isOrganisationSelected(organisation)
+        : isCountryOrganisationVisible(organisation);
+      if (!visible) {
         return false;
       }
       if (organisation.is_ggmn) {
@@ -155,6 +171,92 @@
     });
   }
 
+  function organisationStats(organisation) {
+    return $.extend({}, organisation.data_stats || {}, {
+      data_date_start: organisation.data_date_start,
+      data_date_end: organisation.data_date_end
+    });
+  }
+
+  /** Country totals derived from the selected organisations */
+  function computeOrganisationStats(organisations) {
+    let totals = {
+      count_country: 0,
+      count_country_recently_updated: 0
+    };
+    $.each(COUNTRY_STAT_FIELDS, function (index, field) {
+      totals[field] = 0;
+    });
+    let countries = {};
+    $.each(organisations, function (index, organisation) {
+      let stats = organisationStats(organisation);
+      if ((stats.count_well || 0) <= 0) {
+        return;
+      }
+      $.each(COUNTRY_STAT_FIELDS, function (index, field) {
+        totals[field] += stats[field] || 0;
+      });
+      if (!organisation.country_id) {
+        return;
+      }
+      let key = String(organisation.country_id);
+      countries[key] = countries[key] ||
+        isRecentlyUpdated(stats.data_date_end);
+    });
+    $.each(countries, function (key, recentlyUpdated) {
+      totals.count_country += 1;
+      if (recentlyUpdated) {
+        totals.count_country_recently_updated += 1;
+      }
+    });
+    return totals;
+  }
+
+  /** Aggregate organisations' stats per country */
+  function groupOrganisationsByCountry(organisations) {
+    let grouped = {};
+    $.each(organisations, function (index, organisation) {
+      if (!organisation.country_id) {
+        return;
+      }
+      let key = String(organisation.country_id);
+      let stats = organisationStats(organisation);
+      grouped[key] = grouped[key]
+        ? combineCountryFieldStats(grouped[key], stats)
+        : combineCountryFieldStats({}, stats);
+    });
+    return $.map(grouped, function (stats, countryId) {
+      return {
+        name: countryNames[countryId] || 'Unknown country',
+        stats: stats
+      };
+    });
+  }
+
+  /** Items plotted in a chart, group by country or organisations */
+  function getChartItems(groupBy, showGGMN, showObservationsRepository) {
+    let organisations = filterOrganisations(
+      allOrganisations, showGGMN, showObservationsRepository
+    );
+    if (groupBy === 'organisation') {
+      return $.map(organisations, function (organisation) {
+        return {
+          name: organisation.name,
+          stats: organisationStats(organisation)
+        };
+      });
+    }
+    if (filterMode === 'organisations') {
+      return groupOrganisationsByCountry(organisations);
+    }
+    return $.map(filterCountries(allCountries), function (country) {
+      return {
+        name: country.name,
+        stats: countryStats(country, showGGMN, showObservationsRepository)
+      };
+    });
+  }
+
   function renderStats() {
     let dataType = getActiveDataTypes();
     let showGGMN = dataType.showGGMN;
@@ -166,9 +268,11 @@
     let totals = computeStats(filtered);
     $.extend(
       totals,
-      computeCountryStats(
-        filterCountries(allCountries), showGGMN, showObservationsRepository
-      )
+      filterMode === 'organisations'
+        ? computeOrganisationStats(filtered)
+        : computeCountryStats(
+          filterCountries(allCountries), showGGMN, showObservationsRepository
+        )
     );
     $.each(totals, function (key, value) {
       let $cell = $('[data-stat="' + key + '"]');
@@ -200,15 +304,16 @@
     let primaryColor = themeColors.primary;
     let secondaryColor = themeColors.secondary;
 
-    let countries = $.map(filterCountries(allCountries), function (country) {
-      let stats = countryStats(
-        country, showGGMN, showObservationsRepository
-      );
+    let items = getChartItems(
+      lengthOfTimeSeriesGroupBy, showGGMN, showObservationsRepository
+    );
+    let countries = $.map(items, function (item) {
+      let stats = item.stats;
       if (!stats || !stats.data_date_start || !stats.data_date_end) {
         return null;
       }
       return {
-        name: country.name,
+        name: item.name,
         low: new Date(stats.data_date_start).getTime(),
         high: new Date(stats.data_date_end).getTime()
       };
@@ -320,15 +425,16 @@
     let showObservationsRepository = dataType.showObservationsRepository;
     let range = getNumberOfStationsRange();
 
-    let countries = $.map(filterCountries(allCountries), function (country) {
-      let stats = countryStats(
-        country, showGGMN, showObservationsRepository
-      );
+    let items = getChartItems(
+      numberOfStationsGroupBy, showGGMN, showObservationsRepository
+    );
+    let countries = $.map(items, function (item) {
+      let stats = item.stats;
       let countWell = stats ? (stats.count_well || 0) : 0;
       if (countWell < range.min || countWell >= range.max) {
         return null;
       }
-      return { name: country.name, countWell: countWell };
+      return { name: item.name, countWell: countWell };
     });
 
     countries.sort(function (a, b) {
@@ -435,17 +541,20 @@
 
       $('#dashboard-quality-error').addClass('hidden');
 
-      if (
-        (!showGGMN && !showObservationsRepository) ||
-        !selectedCountries.length
-      ) {
+      let selectedIds = filterMode === 'organisations'
+        ? selectedOrganisations
+        : selectedCountries;
+
+      if ((!showGGMN && !showObservationsRepository) || !selectedIds.length) {
         renderQualityStatValues({});
         $('#dashboard-quality-loading').addClass('hidden');
         $('#dashboard-quality-table').removeClass('hidden');
         return;
       }
 
-      let requestData = { country_ids: selectedCountries };
+      let requestData = filterMode === 'organisations'
+        ? { organisation_ids: selectedOrganisations }
+        : { country_ids: selectedCountries };
       if (!(showGGMN && showObservationsRepository)) {
         requestData.data_type = showGGMN
           ? 'GGMN'
@@ -480,12 +589,49 @@
     }, QUALITY_STATS_DEBOUNCE_DELAY);
   }
 
-  function selectAllCountries() {
-    $('#id_countries').val(
-      allCountries.map(function (country) {
-        return String(country.id);
-      })
-    ).trigger('change');
+  /** Render a select2 multi-select component */
+  function renderFilterSelect($container, id, items, placeholder, onChange) {
+    $container.html(`
+        <select class="form-control" id="${id}" multiple=""></select>
+        <div class="select-data-action">
+          <div class="select-all">Select all</div>
+          <div class="clear-all">Clear all</div>
+        </div>
+    `);
+    let $select = $container.find('select');
+    $.each(items, function (index, item) {
+      $select.append(new Option(item.name, item.id));
+    });
+    $select.select2({ placeholder: placeholder });
+    $select.on('change', function () {
+      onChange($select.val() || []);
+    });
+    $container.find('.select-all').on('click', function () {
+      $select.val(items.map(function (item) {
+        return String(item.id);
+      })).trigger('change');
+    });
+    $container.find('.clear-all').on('click', function () {
+      $select.val([]).trigger('change');
+    });
+    return $select;
+  }
+
+  function initFilterTabs() {
+    let $tabs = $('#dashboard-filter .dashboard-filter-tab');
+    $tabs.on('click', function () {
+      let mode = $(this).data('filter');
+      if (mode === filterMode) {
+        return;
+      }
+      filterMode = mode;
+      $tabs.removeClass('active').attr('aria-selected', 'false');
+      $(this).addClass('active').attr('aria-selected', 'true');
+      $('#dashboard-filter .dashboard-filter-panel').each(function () {
+        $(this).toggleClass('hidden', $(this).data('filter') !== mode);
+      });
+      renderStats();
+    });
   }
 
   function initWellDashboard(
@@ -523,6 +669,28 @@
       renderNumberOfStationsChart();
     });
 
+    // Init group-by toggle for the number of stations chart
+    let $numberOfStationsGroup = $(
+      '.order-options[data-chart="number-of-stations"] [data-group]'
+    );
+    $numberOfStationsGroup.on('click', function () {
+      numberOfStationsGroupBy = $(this).data('group');
+      $numberOfStationsGroup.removeClass('active');
+      $(this).addClass('active');
+      renderNumberOfStationsChart();
+    });
+
+    // Init group-by toggle for the length of time series chart
+    let $lengthOfTimeSeriesGroup = $(
+      '.order-options[data-chart="length-of-time-series"] [data-group]'
+    );
+    $lengthOfTimeSeriesGroup.on('click', function () {
+      lengthOfTimeSeriesGroupBy = $(this).data('group');
+      $lengthOfTimeSeriesGroup.removeClass('active');
+      $(this).addClass('active');
+      renderLengthOfTimeSeriesChart();
+    });
+
     // Init order-by toggle for the length of time series chart
     let $lengthOfTimeSeriesOrder = $(
       '.order-options[data-chart="length-of-time-series"] [data-order]'
@@ -542,6 +710,9 @@
         || [];
 
       allCountries = (countryResponse[0] || {}).countries || [];
+      $.each(allCountries, function (index, country) {
+        countryNames[String(country.id)] = country.name;
+      });
       allCountries = allCountries.filter(country => {
         const stats = countryStats(
           country, showGGMN, showObservationsRepository
@@ -549,39 +720,47 @@
         return stats.count_well > 0;
       })
 
-      let $countriesData = $('#countries-data');
-      $countriesData.html(`
-          <select name="countries" class="form-control" id="id_countries"
-              multiple="" data-select2-id="id_countries">
-          </select>
-          <div class="select-data-action">
-            <div class="select-all-countries">Select all</div>
-            <div class="clear-all-countries">Clear all</div>
-          </div>
-      `)
-      let $countries = $('#id_countries');
-      $.each(allCountries, function (index, country) {
-        $countries.append(
-          `<option value="${country.id}">${country.name}</option>`
-        );
-      });
+      filterOptionOrganisations = allOrganisations.filter(organisation => {
+        if (organisation.is_ggmn ? !showGGMN : !showObservationsRepository) {
+          return false;
+        }
+        return ((organisation.data_stats || {}).count_well || 0) > 0;
+      }).sort((a, b) => a.name.localeCompare(b.name));
 
-      $countries.select2({
-        placeholder: 'Select countries.'
-      });
+      let selectedDefaults = function (items) {
+        return items.map(function (item) {
+          return String(item.id);
+        });
+      };
 
-      $countries.on('change', function () {
-        selectedCountries = $('#id_countries').val() || [];
-        renderStats();
-      });
+      // Select everything by default, then render once.
+      selectedCountries = selectedDefaults(allCountries);
+      selectedOrganisations = selectedDefaults(filterOptionOrganisations);
 
-      $('.select-all-countries').on('click', selectAllCountries);
-      $('.clear-all-countries').on('click', function () {
-        $('#id_countries').val([]).trigger('change');
-      });
+      renderFilterSelect(
+        $('#countries-data'), 'id_countries', allCountries,
+        'Select countries.',
+        function (ids) {
+          selectedCountries = ids;
+          if (filterMode === 'countries') {
+            renderStats();
+          }
+        }
+      ).val(selectedCountries).trigger('change.select2');
 
-      // Select all countries by default.
-      selectAllCountries();
+      renderFilterSelect(
+        $('#organisations-data'), 'id_organisations',
+        filterOptionOrganisations, 'Select organisations.',
+        function (ids) {
+          selectedOrganisations = ids;
+          if (filterMode === 'organisations') {
+            renderStats();
+          }
+        }
+      ).val(selectedOrganisations).trigger('change.select2');
+
+      initFilterTabs();
+      renderStats();
 
       $('#dashboard-loading').addClass('hidden');
       $('#dashboard-table').removeClass('hidden');
