@@ -720,11 +720,10 @@
         return stats.count_well > 0;
       })
 
+      // Organisations without wells are kept too, so the organisation
+      // count matches the one shown when filtering by countries.
       filterOptionOrganisations = allOrganisations.filter(organisation => {
-        if (organisation.is_ggmn ? !showGGMN : !showObservationsRepository) {
-          return false;
-        }
-        return ((organisation.data_stats || {}).count_well || 0) > 0;
+        return organisation.is_ggmn ? showGGMN : showObservationsRepository;
       }).sort((a, b) => a.name.localeCompare(b.name));
 
       let selectedDefaults = function (items) {
