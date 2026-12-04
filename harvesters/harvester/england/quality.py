@@ -6,6 +6,7 @@ API: https://environment.data.gov.uk/water-quality/api-docs
 import re
 import time
 from datetime import datetime
+from typing import Callable
 
 import requests
 from django.contrib.gis.geos import GEOSGeometry
@@ -210,12 +211,39 @@ class EnglandQualityHarvester(BaseHarvester):
             params=params,
         )
 
-    def process_measurements(self, station, well: Well, last_measurements: dict) -> bool:
-        """Process measurements per determinand.
+    def save_well(
+        self, station, latitude: float, longitude: float, feature_type: TermFeatureType
+    ) -> tuple[Well, bool]:
+        """Save the well and return (well, well_updated)."""
+        well = self._save_well(
+            original_id=station["notation"],
+            name=station["prefLabel"],
+            latitude=latitude,
+            longitude=longitude,
+            feature_type=feature_type,
+        )
 
-        When a determinand error, stop that determinand and continue to the next one.
-        The current determinand is saved for resuming.
-        """
+        well_updated = False
+
+        # If feature type changed
+        if well.feature_type != feature_type:
+            well.feature_type = feature_type
+            well_updated = True
+
+        # Save well status
+        status = self.get_status(station)
+        if status and well.status != status:
+            well.status = status
+            well_updated = True
+
+        if well_updated:
+            well.save()
+        return well, well_updated
+
+    def process_measurements(
+        self, station, get_well: Callable[[], Well], last_measurements: dict
+    ) -> bool:
+        """Process measurements per determinand."""
         updated = False
         original_id = station["notation"]
         total_determinand = len(self.parameters)
@@ -270,7 +298,7 @@ class EnglandQualityHarvester(BaseHarvester):
                 if measurements:
                     self._bulk_save(
                         original_id,
-                        well,
+                        get_well(),
                         measurements,
                         WellQualityMeasurement,
                         measurement_parameter,
@@ -320,51 +348,42 @@ class EnglandQualityHarvester(BaseHarvester):
                     continue
 
                 try:
-                    name = station["prefLabel"]
                     latitude, longitude = self.get_coordinates(station)
                     feature_type = self.get_feature_type(station)
 
-                    # Save to well
-                    well = self._save_well(
-                        original_id=original_id,
-                        name=name,
-                        latitude=latitude,
-                        longitude=longitude,
-                        feature_type=feature_type,
-                    )
+                    # Check existing well
+                    well = self.get_well(original_id, latitude=latitude, longitude=longitude)
+                    if not well and not self.harvester.save_missing_well:
+                        raise Well.DoesNotExist()
 
+                    # Existing well is updated directly
                     well_updated = False
+                    last_measurements = {}
+                    if well:
+                        well, well_updated = self.save_well(
+                            station, latitude, longitude, feature_type
+                        )
+                        last_measurements = dict(
+                            well.wellqualitymeasurement_set.values("parameter_id")
+                            .annotate(last_time=Max("time"))
+                            .values_list("parameter_id", "last_time")
+                        )
 
-                    # If feature type changed
-                    if well.feature_type != feature_type:
-                        well.feature_type = feature_type
-                        well_updated = True
-
-                    # Save well status
-                    status = self.get_status(station)
-                    if status and well.status != status:
-                        well.status = status
-                        well_updated = True
-
-                    if well_updated:
-                        well.save()
-
-                    # Last measurements
-                    last_measurements = dict(
-                        well.wellqualitymeasurement_set.values("parameter_id")
-                        .annotate(last_time=Max("time"))
-                        .values_list("parameter_id", "last_time")
-                    )
+                    def get_or_create_well() -> Well:
+                        nonlocal well
+                        if not well:
+                            well, _ = self.save_well(station, latitude, longitude, feature_type)
+                        return well
 
                     # Process measurements
                     measurement_updated = self.process_measurements(
-                        station, well, last_measurements
+                        station, get_or_create_well, last_measurements
                     )
                     if not measurement_updated:
                         self.log.log_well(original_id, "Empty", "No measurements found")
 
                     # Post processing once when well or measurements are updated
-                    if well_updated or measurement_updated:
+                    if well and (well_updated or measurement_updated):
                         self.post_processing_well(well)
                 except Exception as e:
                     self.log.log_well(original_id, "Error", f"{type(e).__name__}: {e}")
