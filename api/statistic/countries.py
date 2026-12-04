@@ -11,7 +11,6 @@ class CountryStatisticAPI(BaseStatisticAPI):
     permission_classes = []
 
     def get(self, request, *args):
-        organisations = self.organisations
         cache_filter = (
             Q(
                 metadata_cache_observations_repository__isnull=False,
@@ -22,10 +21,7 @@ class CountryStatisticAPI(BaseStatisticAPI):
                 metadata_cache_ggmn__count_well__gt=0,
             )
         )
-        query = Country.objects.filter(
-            cache_filter,
-            id__in=organisations.values_list('country_id', flat=True)
-        )
+        query = Country.objects.filter(cache_filter)
 
         countries = []
         for obj in query:

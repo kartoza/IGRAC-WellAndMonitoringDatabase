@@ -174,15 +174,22 @@ class CountryStatisticAPITest(GWML2Test):
         )
         self.assertEqual(data['statistic_ggmn'], {'count_well': 1})
 
-    def test_excludes_country_without_organisation(self):
-        """Country with no organisation is not included."""
-        Country.objects.create(
+    def test_includes_country_without_organisation(self):
+        """Country with no organisation assigned is still included when
+        its cache has wells, e.g. wells of an organisation without a
+        country located in it."""
+        country = Country.objects.create(
             name='Country without org', code='C0',
             metadata_cache_observations_repository={'count_well': 3},
         )
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data['count'], 0)
+        self.assertEqual(response.data['count'], 1)
+        data = response.data['countries'][0]
+        self.assertEqual(data['id'], country.id)
+        self.assertEqual(
+            data['statistic_observations_repository'], {'count_well': 3}
+        )
 
     def test_excludes_country_with_zero_well_counts(self):
         """Country whose caches both have count_well 0 is not
