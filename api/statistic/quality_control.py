@@ -23,9 +23,16 @@ class QualityControlStatisticAPI(BaseStatisticAPI):
             organisation_ids = self.organisations.values_list('id', flat=True)
 
         country_ids = request.data.get('country_ids', None)
+        selected_organisation_ids = request.data.get(
+            'organisation_ids', None
+        )
         wells = Well.objects.filter(
             organisation_id__in=organisation_ids
         )
+        if selected_organisation_ids:
+            wells = wells.filter(
+                organisation_id__in=selected_organisation_ids
+            )
         if country_ids:
             wells = wells.filter(country_id__in=country_ids)
 

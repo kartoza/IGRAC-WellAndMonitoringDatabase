@@ -415,3 +415,33 @@ class QualityControlStatisticAPITest(GWML2Test):
         response = self.post()
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['no_flag'], 2)
+
+    def test_filters_by_organisation_ids(self):
+        """organisation_ids restricts the counted wells to those
+        organisations."""
+        organisation_a = OrganisationF(name='Organisation A')
+        organisation_b = OrganisationF(name='Organisation B')
+
+        WellF(name='Well of organisation A', organisation=organisation_a)
+        WellF(name='Well of organisation B', organisation=organisation_b)
+
+        response = self.post({'organisation_ids': [organisation_a.id]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['no_flag'], 1)
+
+    def test_organisation_ids_respects_data_type(self):
+        """organisation_ids is intersected with the data_type filter."""
+        ggmn_group = OrganisationGroup.get_ggmn_group()
+        ggmn_organisation = OrganisationF(name='GGMN organisation')
+        ggmn_group.organisations.add(ggmn_organisation)
+        regular_organisation = OrganisationF(name='Regular organisation')
+
+        WellF(name='GGMN well', organisation=ggmn_organisation)
+        WellF(name='Regular well', organisation=regular_organisation)
+
+        response = self.post({
+            'organisation_ids': [ggmn_organisation.id],
+            'data_type': 'Groundwater Observations Repository'
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['no_flag'], 0)

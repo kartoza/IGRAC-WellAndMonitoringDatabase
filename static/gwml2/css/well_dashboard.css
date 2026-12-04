@@ -46,6 +46,7 @@
 
 .dashboard-side-panel .select2-container {
   border: 1px solid #eee !important;
+  border-top: unset !important;
   box-shadow: var(--dashboard-card-shadow);
   width: 100% !important;
 }
@@ -79,6 +80,34 @@
   flex-grow: 1;
 }
 
+
+.dashboard-filter-tabs {
+  display: flex;
+}
+
+.dashboard-filter-tab {
+  appearance: none;
+  flex: 1;
+  background: none;
+  border: none;
+  border-bottom: 2px solid var(--dashboard-color-border);
+  margin-bottom: -2px;
+  padding: 8px 12px;
+  font-family: inherit;
+  font-weight: var(--font-medium);
+  color: var(--dashboard-color-label-muted);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.dashboard-filter-tab:hover {
+  color: var(--dashboard-color-primary);
+}
+
+.dashboard-filter-tab.active {
+  color: var(--dashboard-color-primary);
+  border-bottom-color: var(--dashboard-color-primary);
+}
 
 .select-data-action {
   margin-top: 1rem;
@@ -124,6 +153,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.chart-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 1rem;
 }
 
 .order-options {

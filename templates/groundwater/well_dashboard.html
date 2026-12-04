@@ -39,7 +39,30 @@
                 </button>
             </div>
 
-            <div id="countries-data">
+            <div id="dashboard-filter" class="dashboard-filter">
+                <div class="dashboard-filter-tabs" role="tablist">
+                    <button type="button"
+                            class="dashboard-filter-tab active"
+                            role="tab" aria-selected="true"
+                            aria-controls="countries-data"
+                            data-filter="countries">
+                        Filter by countries
+                    </button>
+                    <button type="button"
+                            class="dashboard-filter-tab"
+                            role="tab" aria-selected="false"
+                            aria-controls="organisations-data"
+                            data-filter="organisations">
+                        Filter by organisations
+                    </button>
+                </div>
+                <div id="countries-data" class="dashboard-filter-panel"
+                     role="tabpanel" data-filter="countries">
+                </div>
+                <div id="organisations-data"
+                     class="dashboard-filter-panel hidden"
+                     role="tabpanel" data-filter="organisations">
+                </div>
             </div>
         </div>
         <nav id="dashboard-jump-nav" class="dashboard-jump-nav">
@@ -151,12 +174,21 @@
             <div id="dashboard-card-time-series" class="dashboard-card">
                 <h1>
                     Period of Time Series
-                    <div class="order-options"
-                         data-chart="length-of-time-series">
-                        Order by &nbsp;
-                        <div class="order-options-buttons">
-                            <div class="active" data-order="name">Name</div>
-                            <div data-order="value">Period</div>
+                    <div class="chart-options">
+                        <div class="order-options" data-chart="length-of-time-series">
+                            Group by &nbsp;
+                            <div class="order-options-buttons">
+                                <div class="active" data-group="country">Country</div>
+                                <div data-group="organisation">Organisation</div>
+                            </div>
+                        </div>
+                        <div class="order-options"
+                             data-chart="length-of-time-series">
+                            Order by &nbsp;
+                            <div class="order-options-buttons">
+                                <div class="active" data-order="name">Name</div>
+                                <div data-order="value">Period</div>
+                            </div>
                         </div>
                     </div>
                 </h1>
@@ -177,11 +209,20 @@
             <div id="dashboard-card-number-stations" class="dashboard-card">
                 <h1>
                     Number of Stations
-                    <div class="order-options" data-chart="number-of-stations">
-                        Order by &nbsp;
-                        <div class="order-options-buttons">
-                            <div class="active" data-order="name">Name</div>
-                            <div data-order="value">Value</div>
+                    <div class="chart-options">
+                        <div class="order-options" data-chart="number-of-stations">
+                            Group by &nbsp;
+                            <div class="order-options-buttons">
+                                <div class="active" data-group="country">Country</div>
+                                <div data-group="organisation">Organisation</div>
+                            </div>
+                        </div>
+                        <div class="order-options" data-chart="number-of-stations">
+                            Order by &nbsp;
+                            <div class="order-options-buttons">
+                                <div class="active" data-order="name">Name</div>
+                                <div data-order="value">Value</div>
+                            </div>
                         </div>
                     </div>
                 </h1>
