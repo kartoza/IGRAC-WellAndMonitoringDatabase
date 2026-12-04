@@ -40,16 +40,22 @@
   ];
 
   function computeStats(organisations) {
-    let totals = {
-      count_organisation: organisations.length,
-      count_automatic_connection: 0
-    };
+    // Countries automatically connected to the GGMN: unique countries of
+    // GGMN organisations whose data is harvested from an API. Several
+    // organisations of one country count as one country.
+    let connectedCountries = {};
     $.each(organisations, function (index, organisation) {
-      if (organisation.data_is_from_api) {
-        totals.count_automatic_connection += 1;
+      if (
+        organisation.data_is_from_api && organisation.is_ggmn &&
+        organisation.country_id
+      ) {
+        connectedCountries[String(organisation.country_id)] = true;
       }
     });
-    return totals;
+    return {
+      count_organisation: organisations.length,
+      count_automatic_connection: Object.keys(connectedCountries).length
+    };
   }
 
   function combineCountryFieldStats(a, b) {
