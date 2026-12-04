@@ -103,9 +103,11 @@ class EnglandLevelHarvester(BaseHarvester):
                 return self.statuses[key]
         return None
 
-    def process_measurements(self, station, well: Well) -> bool:
-        """Process measurements."""
-        updated = False
+    def get_station_measurements(
+        self, station, last_measurement: Optional[datetime] = None
+    ) -> list:
+        """Return measurements of the station that are newer than last_measurement."""
+        measurements = []
         measurement_types = [
             measure
             for measure in station.get("measures", [])
@@ -122,14 +124,8 @@ class EnglandLevelHarvester(BaseHarvester):
             default_measure_id = measurement_types[0].get("@id", "")
         original_id = station["wiskiID"]
 
-        # Save measurements
         if default_measure_id:
             offset = 0
-            last_measurement: Optional[datetime] = (
-                well.welllevelmeasurement_set.order_by("-time")
-                .values_list("time", flat=True)
-                .first()
-            )
             # Measurements are saved per complete day, start from the next day
             from_date = None
             date_param = "mineq-date"
@@ -143,7 +139,6 @@ class EnglandLevelHarvester(BaseHarvester):
             )
 
             # Pull all pages first
-            measurements = []
             daily_values = defaultdict(list)
             while True:
                 response_measurements = self.get_measurements(
@@ -193,19 +188,19 @@ class EnglandLevelHarvester(BaseHarvester):
                         ]
                     )
 
-            # Save all after pulling everything
             self._update(f"Found measurements : {len(measurements)}")
-            if measurements:
-                self._bulk_save(
-                    original_id,
-                    well,
-                    measurements,
-                    WellLevelMeasurement,
-                    self.level_parameter,
-                    self.unit,
-                )
-                updated = True
-        return updated
+        return measurements
+
+    def get_last_measurement(self, well: Well | None) -> Optional[datetime]:
+        """Return the last measurement time of the well."""
+        if not well or self.replace:
+            return None
+
+        return (
+            well.welllevelmeasurement_set.order_by("-time")
+            .values_list("time", flat=True)
+            .first()
+        )
 
     @staticmethod
     def parse_time(measurement) -> datetime | None:
@@ -256,6 +251,19 @@ class EnglandLevelHarvester(BaseHarvester):
                     borehole_depth = station.get("boreholeDepth", None)
                     aquifer = station.get("aquifer", None)
 
+                    # Check existing well
+                    well = self.get_well(original_id, latitude=latitude, longitude=longitude)
+                    if not well and not self.harvester.save_missing_well:
+                        raise Well.DoesNotExist()
+
+                    # Pull measurements before saving the well
+                    measurements = self.get_station_measurements(
+                        station, self.get_last_measurement(well)
+                    )
+                    if not well and not measurements:
+                        self.log.log_well(original_id, "Empty", "No measurements found")
+                        continue
+
                     # Save to well
                     well = self._save_well(
                         original_id=original_id,
@@ -294,9 +302,16 @@ class EnglandLevelHarvester(BaseHarvester):
                         well.status = status
                     well.save()
 
-                    # Process measurements
-                    updated = self.process_measurements(station, well)
-                    if updated:
+                    # Save measurements
+                    if measurements:
+                        self._bulk_save(
+                            original_id,
+                            well,
+                            measurements,
+                            WellLevelMeasurement,
+                            self.level_parameter,
+                            self.unit,
+                        )
                         self.post_processing_well(well)
                     else:
                         self.log.log_well(original_id, "Empty", "No measurements found")
