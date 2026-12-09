@@ -598,17 +598,26 @@
   /** Render a select2 multi-select component */
   function renderFilterSelect($container, id, items, placeholder, onChange) {
     $container.html(`
-        <select class="form-control" id="${id}" multiple=""></select>
         <div class="select-data-action">
+          <span class="selected-count">0 selected</span>
           <div class="select-all">Select all</div>
           <div class="clear-all">Clear all</div>
         </div>
+        <select class="form-control" id="${id}" multiple=""></select>
     `);
     let $select = $container.find('select');
+    let $selectedCount = $container.find('.selected-count');
     $.each(items, function (index, item) {
       $select.append(new Option(item.name, item.id));
     });
     $select.select2({ placeholder: placeholder });
+
+    function updateSelectedCount() {
+      $selectedCount.text(($select.val() || []).length + ' selected');
+    }
+
+    updateSelectedCount();
+    $select.on('change.select2', updateSelectedCount);
     $select.on('change', function () {
       onChange($select.val() || []);
     });
