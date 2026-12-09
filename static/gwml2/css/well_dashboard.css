@@ -110,9 +110,12 @@
 }
 
 .select-data-action {
-  margin-top: 1rem;
+  border: 1px solid #eee;
+  padding: 0.5rem;
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
 }
 
 .select-data-action div {
@@ -127,6 +130,11 @@
 .select-data-action div:hover {
   background-color: #ddd;
   border: 1px solid #bbb;
+}
+
+.select-data-action .selected-count {
+  color: #666;
+  font-size: 0.9em;
 }
 
 .dashboard-card {
